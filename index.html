@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SENTINEL-GEO // Sistema Táctico de Alerta de Zonas Rojas</title>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <!-- Leaflet CSS (Sin instalación adicional, 100% compatible con GitHub Pages) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- Alerta de Proximidad Superior -->
+  <div id="proximity-banner" class="proximity-banner hidden">
+    <div class="pulse-dot"></div>
+    <span id="proximity-text">ALERTA DE PROXIMIDAD: TE APROXIMAS A UNA ZONA DE RIESGO</span>
+    <button id="dismiss-banner" title="Cerrar alerta">✕</button>
+  </div>
+
+  <!-- Barra Lateral de Control Táctico -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+      <div class="brand">
+        <div class="radar-icon"></div>
+        <div>
+          <h1>SENTINEL<span class="accent">-GEO</span></h1>
+          <p class="subtitle">MONITOREO DE RIESGO GEOSPACIAL v4.2</p>
+        </div>
+      </div>
+      <button id="toggle-sidebar" class="icon-btn" title="Contraer/Expandir Panel">☰</button>
+    </div>
+
+    <!-- Buscador y Herramientas Rápidas -->
+    <div class="control-section">
+      <div class="search-box">
+        <input type="text" id="search-input" placeholder="Buscar sector, calle o zona..." autocomplete="off" />
+        <button id="search-btn" title="Buscar">🔍</button>
+      </div>
+      <div class="quick-actions">
+        <button id="btn-locate" class="btn-action primary">
+          <span>📍</span> Mi Ubicación (Radar)
+        </button>
+        <button id="btn-simulate" class="btn-action secondary" title="Simular movimiento hacia zona crítica">
+          <span>🛰️</span> Simular Ruta
+        </button>
+      </div>
+    </div>
+
+    <!-- Selector de Capa de Mapa (Estilo Google Maps: Oscuro, Satélite, Calles) -->
+    <div class="control-section">
+      <label class="section-label">CAPA CARTOGRÁFICA</label>
+      <div class="layer-switcher">
+        <button class="layer-btn active" data-layer="dark">Táctico</button>
+        <button class="layer-btn" data-layer="streets">Calles</button>
+        <button class="layer-btn" data-layer="satellite">Satélite</button>
+      </div>
+    </div>
+
+    <!-- Filtros de Nivel de Peligro -->
+    <div class="control-section">
+      <label class="section-label">FILTRAR POR NIVEL DE PELIGRO</label>
+      <div class="filter-chips">
+        <button class="chip active" data-level="all">Todas (<span id="count-all">0</span>)</button>
+        <button class="chip lvl-critical" data-level="critical">Crítico (<span id="count-critical">0</span>)</button>
+        <button class="chip lvl-high" data-level="high">Alto (<span id="count-high">0</span>)</button>
+        <button class="chip lvl-moderate" data-level="moderate">Moderado (<span id="count-moderate">0</span>)</button>
+        <button class="chip lvl-low" data-level="low">Precaución (<span id="count-low">0</span>)</button>
+      </div>
+    </div>
+
+    <!-- Lista de Zonas Rojas -->
+    <div class="zones-container">
+      <div class="zones-header">
+        <span class="section-label">ZONAS DETECTADAS EN SECTOR</span>
+        <button id="btn-add-zone" class="btn-mini">+ Reportar Zona</button>
+      </div>
+      <div id="zones-list" class="zones-list"></div>
+    </div>
+
+    <!-- Pie de Estado del Sistema -->
+    <div class="sidebar-footer">
+      <div class="status-indicator">
+        <span class="status-dot online"></span>
+        <span>TELEMETRÍA ACTIVA • <span id="clock">00:00:00</span></span>
+      </div>
+      <div class="coords-readout" id="cursor-coords">LAT: -3.2581 | LNG: -79.9554</div>
+    </div>
+  </aside>
+
+  <!-- Contenedor Principal del Mapa -->
+  <main class="map-wrapper">
+    <div id="map"></div>
+
+    <!-- HUD Flotante de Estadísticas -->
+    <div class="hud-stats">
+      <div class="stat-card">
+        <span class="stat-label">ÍNDICE DE RIESGO SECTORIAL</span>
+        <div class="stat-value-row">
+          <span id="sector-risk-index" class="stat-value critical">78/100</span>
+          <span class="stat-badge">ELEVADO</span>
+        </div>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">RADIO DE ESCANEO</span>
+        <div class="stat-value-row">
+          <span class="stat-value">5.0 km</span>
+          <span class="stat-sub">GPS ACTIVO</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Leyenda de Rangos de Peligro -->
+    <div class="map-legend">
+      <h4>RANGOS DE PELIGROSIDAD</h4>
+      <div class="legend-item"><span class="dot critical"></span> <strong>Nivel 4 (80-100):</strong> Crítico / Peligro Extremo</div>
+      <div class="legend-item"><span class="dot high"></span> <strong>Nivel 3 (60-79):</strong> Alto / Riesgo Frecuente</div>
+      <div class="legend-item"><span class="dot moderate"></span> <strong>Nivel 2 (35-59):</strong> Moderado / Precaución Nocturna</div>
+      <div class="legend-item"><span class="dot low"></span> <strong>Nivel 1 (1-34):</strong> Bajo / Vigilancia Preventiva</div>
+    </div>
+
+    <!-- Panel Lateral Derecho: Detalle Técnico de Zona Seleccionada -->
+    <div id="detail-drawer" class="detail-drawer hidden">
+      <div class="drawer-header">
+        <span id="drawer-badge" class="risk-badge">NIVEL CRÍTICO</span>
+        <button id="close-drawer" class="icon-btn">✕</button>
+      </div>
+      <h2 id="drawer-title">Nombre de la Zona</h2>
+      <p id="drawer-sector" class="drawer-sector">Sector • Coordenadas</p>
+
+      <!-- Medidor Visual de Rango de Peligro -->
+      <div class="danger-meter-box">
+        <div class="meter-header">
+          <span>RANGO DE PELIGRO EVALUADO</span>
+          <strong id="drawer-score">92 / 100</strong>
+        </div>
+        <div class="meter-bar-bg">
+          <div id="drawer-meter-fill" class="meter-bar-fill" style="width: 92%;"></div>
+        </div>
+        <div class="meter-scale">
+          <span>0 (Seguro)</span>
+          <span>50 (Moderado)</span>
+          <span>100 (Extremo)</span>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h4>ANÁLISIS DE AMENAZA</h4>
+        <p id="drawer-desc" class="drawer-desc"></p>
+      </div>
+
+      <div class="drawer-grid">
+        <div class="info-box">
+          <span class="info-label">HORARIO CRÍTICO</span>
+          <span id="drawer-hours" class="info-val">19:00 - 05:00</span>
+        </div>
+        <div class="info-box">
+          <span class="info-label">RADIO DE AFECTACIÓN</span>
+          <span id="drawer-radius" class="info-val">450 metros</span>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h4>INCIDENTES FRECUENTES</h4>
+        <div id="drawer-tags" class="tag-list"></div>
+      </div>
+
+      <div class="drawer-section protocol-box">
+        <h4>🛡️ PROTOCOLO DE SEGURIDAD RECOMENDADO</h4>
+        <ul id="drawer-protocols"></ul>
+      </div>
+
+      <button id="btn-center-zone" class="btn-action primary full-width">Centrar en Radar</button>
+    </div>
+  </main>
+
+  <!-- Modal para Reportar / Agregar Nueva Zona Roja -->
+  <div id="report-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Reportar Nueva Zona de Riesgo</h3>
+        <button id="close-modal" class="icon-btn">✕</button>
+      </div>
+      <form id="report-form">
+        <p class="modal-hint">Haz clic en cualquier punto del mapa para capturar coordenadas automáticamente o usa el centro actual.</p>
+        <div class="form-group">
+          <label>Nombre del Sector / Intersección</label>
+          <input type="text" id="rep-name" required placeholder="Ej. Av. Circunvalación Norte y Calle 10" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Nivel de Peligro</label>
+            <select id="rep-level">
+              <option value="critical">Nivel 4 - Crítico (80-100)</option>
+              <option value="high">Nivel 3 - Alto (60-79)</option>
+              <option value="moderate">Nivel 2 - Moderado (35-59)</option>
+              <option value="low">Nivel 1 - Precaución (1-34)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Puntaje de Riesgo (1-100)</label>
+            <input type="number" id="rep-score" min="1" max="100" value="85" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Radio (metros)</label>
+            <input type="number" id="rep-radius" min="100" max="2000" value="350" required />
+          </div>
+          <div class="form-group">
+            <label>Horario Crítico</label>
+            <input type="text" id="rep-hours" value="20:00 - 04:00" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Descripción del Peligro</label>
+          <textarea id="rep-desc" rows="3" required placeholder="Describe el tipo de riesgo, iluminación, incidencia..."></textarea>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="cancel-modal" class="btn-action secondary">Cancelar</button>
+          <button type="submit" class="btn-action primary">Guardar en Mapa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="js/zones-data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
